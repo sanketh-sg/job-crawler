@@ -13,6 +13,8 @@
 
 - name: Schwarz Digits
   type: schwarz_digits
+  # No country facet in their API, so filtering by known German office cities.
+  locations: [Heilbronn, Neckarsulm, "Bad Friedrichshall", Berlin]
 
 # Lever example — verify the board slug by checking:
 # https://api.lever.co/v0/postings/<board>?mode=json in your browser

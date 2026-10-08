@@ -32,7 +32,10 @@ def fetch_lever(board):
     return [(j["id"], j["text"], j["hostedUrl"]) for j in r.json()]
 
 
-def fetch_schwarz_digits(url):
+def fetch_schwarz_digits(url, locations=None):
+    # ponytail: API exposes no country facet, only location_city. Filtering by
+    # a hardcoded city list breaks silently if a new German office city opens;
+    # upgrade by re-checking the site's city list if "Germany" jobs look wrong.
     jobs = []
     page = 1
     while True:
@@ -44,7 +47,10 @@ def fetch_schwarz_digits(url):
         )
         r.raise_for_status()
         data = r.json()
-        jobs.extend((j["id"], j["title"], j["url"]) for j in data["jobs"])
+        for j in data["jobs"]:
+            if locations and j["location"] not in locations:
+                continue
+            jobs.append((j["id"], j["title"], j["url"]))
         pagination = data["pagination"]
         if page * pagination["resultsPerPage"] >= pagination["totalCount"]:
             break
@@ -71,7 +77,8 @@ FETCHERS = {
     "greenhouse": lambda s: fetch_greenhouse(s["board"]),
     "lever": lambda s: fetch_lever(s["board"]),
     "schwarz_digits": lambda s: fetch_schwarz_digits(
-        s.get("url", "https://schwarz-digits.de/en/api/v1/job/search")
+        s.get("url", "https://schwarz-digits.de/en/api/v1/job/search"),
+        s.get("locations"),
     ),
     "custom": lambda s: fetch_custom(s["url"], s["selector"]),
 }
