@@ -12,10 +12,24 @@ def test_diff_new_jobs():
 
 
 def test_fetch_custom_parses_links():
-    html = '<html><body><a class="job-link" href="/jobs/42">Engineer</a></body></html>'
-    mock_resp = Mock(text=html)
-    mock_resp.raise_for_status = lambda: None
-    with patch("job_crawler.requests.get", return_value=mock_resp):
+    fake_element = Mock()
+    fake_element.get_attribute.return_value = "/jobs/42"
+    fake_element.inner_text.return_value = "Engineer"
+
+    fake_page = Mock()
+    fake_page.query_selector_all.return_value = [fake_element]
+
+    fake_browser = Mock()
+    fake_browser.new_page.return_value = fake_page
+
+    fake_playwright = Mock()
+    fake_playwright.chromium.launch.return_value = fake_browser
+
+    fake_context_manager = Mock()
+    fake_context_manager.__enter__ = Mock(return_value=fake_playwright)
+    fake_context_manager.__exit__ = Mock(return_value=False)
+
+    with patch("job_crawler.sync_playwright", return_value=fake_context_manager):
         jobs = fetch_custom("https://someco.com/careers", "a.job-link")
     assert jobs == [
         ("https://someco.com/jobs/42", "Engineer", "https://someco.com/jobs/42")

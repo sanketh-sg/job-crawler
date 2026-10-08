@@ -12,7 +12,7 @@ from urllib.parse import urljoin
 
 import requests
 import yaml
-from bs4 import BeautifulSoup
+from playwright.sync_api import sync_playwright
 
 STATE_FILE = Path("seen_jobs.json")
 LOG_FILE = Path("new_jobs.log")
@@ -72,17 +72,21 @@ def fetch_schwarz_digits(locations=None, urls=None):
 
 
 def fetch_custom(url, selector):
-    r = requests.get(url, timeout=15)
-    r.raise_for_status()
-    soup = BeautifulSoup(r.text, "html.parser")
-    jobs = []
-    for a in soup.select(selector):
-        href = a.get("href")
-        if not href:
-            continue
-        link = urljoin(url, href)
-        title = a.get_text(strip=True)
-        jobs.append((link, title, link))
+    # Headless browser so JS-rendered career pages (SPAs) work the same as
+    # static ones - the tradeoff is a per-site CSS selector is still required.
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(url, wait_until="networkidle", timeout=30000)
+        jobs = []
+        for el in page.query_selector_all(selector):
+            href = el.get_attribute("href")
+            if not href:
+                continue
+            link = urljoin(url, href)
+            title = (el.inner_text() or "").strip()
+            jobs.append((link, title, link))
+        browser.close()
     return jobs
 
 
