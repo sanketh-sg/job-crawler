@@ -1,0 +1,4 @@
+seen_jobs.json
+new_jobs.log
+__pycache__/
+*.pyc

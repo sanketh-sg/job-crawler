@@ -1,0 +1,26 @@
+# One entry per company you want tracked.
+#
+# type: greenhouse  -> board: the Greenhouse board token (from their careers URL,
+#                       e.g. https://job-boards.greenhouse.io/stripe -> board: stripe)
+# type: lever        -> board: the Lever company slug
+#                       (e.g. https://jobs.lever.co/vercel -> board: vercel)
+# type: custom       -> url: the careers page; selector: CSS selector matching
+#                       each job's <a> link (inspect the page to find one)
+
+- name: Stripe
+  type: greenhouse
+  board: stripe
+
+- name: Schwarz Digits
+  type: schwarz_digits
+
+# Lever example — verify the board slug by checking:
+# https://api.lever.co/v0/postings/<board>?mode=json in your browser
+# - name: SomeLeverCo
+#   type: lever
+#   board: somelevercoco
+
+# - name: SomeCo
+#   type: custom
+#   url: https://someco.com/careers
+#   selector: a.job-link
