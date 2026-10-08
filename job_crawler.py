@@ -32,29 +32,42 @@ def fetch_lever(board):
     return [(j["id"], j["text"], j["hostedUrl"]) for j in r.json()]
 
 
-def fetch_schwarz_digits(url, locations=None):
+SCHWARZ_DIGITS_LOCALE_URLS = [
+    "https://schwarz-digits.de/api/v1/job/search",  # German-language postings
+    "https://schwarz-digits.de/en/api/v1/job/search",  # English-language postings
+]
+
+
+def fetch_schwarz_digits(locations=None, urls=None):
     # ponytail: API exposes no country facet, only location_city. Filtering by
     # a hardcoded city list breaks silently if a new German office city opens;
     # upgrade by re-checking the site's city list if "Germany" jobs look wrong.
+    # The two locales list overlapping postings under the same job id, so dedupe.
+    seen_ids = set()
     jobs = []
-    page = 1
-    while True:
-        r = requests.post(
-            url,
-            json={"page": page, "perPage": 100, "filters": []},
-            headers={"Accept": "application/json"},
-            timeout=15,
-        )
-        r.raise_for_status()
-        data = r.json()
-        for j in data["jobs"]:
-            if locations and j["location"] not in locations:
-                continue
-            jobs.append((j["id"], j["title"], j["url"]))
-        pagination = data["pagination"]
-        if page * pagination["resultsPerPage"] >= pagination["totalCount"]:
-            break
-        page += 1
+    for base_url in urls or SCHWARZ_DIGITS_LOCALE_URLS:
+        page = 1
+        while True:
+            r = requests.post(
+                base_url,
+                json={"page": page, "perPage": 100, "filters": []},
+                headers={"Accept": "application/json"},
+                timeout=15,
+            )
+            r.raise_for_status()
+            data = r.json()
+            for j in data["jobs"]:
+                location = j["location"].strip()
+                if locations and location not in locations:
+                    continue
+                if j["id"] in seen_ids:
+                    continue
+                seen_ids.add(j["id"])
+                jobs.append((j["id"], j["title"], j["url"]))
+            pagination = data["pagination"]
+            if page * pagination["resultsPerPage"] >= pagination["totalCount"]:
+                break
+            page += 1
     return jobs
 
 
@@ -76,10 +89,7 @@ def fetch_custom(url, selector):
 FETCHERS = {
     "greenhouse": lambda s: fetch_greenhouse(s["board"]),
     "lever": lambda s: fetch_lever(s["board"]),
-    "schwarz_digits": lambda s: fetch_schwarz_digits(
-        s.get("url", "https://schwarz-digits.de/en/api/v1/job/search"),
-        s.get("locations"),
-    ),
+    "schwarz_digits": lambda s: fetch_schwarz_digits(s.get("locations")),
     "custom": lambda s: fetch_custom(s["url"], s["selector"]),
 }
 

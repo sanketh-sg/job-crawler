@@ -22,24 +22,36 @@ def test_fetch_custom_parses_links():
     ]
 
 
-def test_fetch_schwarz_digits_filters_by_location():
-    page_data = {
+def test_fetch_schwarz_digits_filters_and_dedupes_across_locales():
+    de_page = {
         "jobs": [
-            {"id": "1", "title": "Berlin Job", "url": "u1", "location": "Berlin"},
-            {"id": "2", "title": "Sofia Job", "url": "u2", "location": "Sofia"},
+            {"id": "1", "title": "Berlin Job (DE)", "url": "u1", "location": "Berlin "},
+            {"id": "2", "title": "Sofia Job (DE)", "url": "u2", "location": "Sofia"},
         ],
         "pagination": {"resultsPerPage": 2, "totalCount": 2},
     }
-    mock_resp = Mock()
-    mock_resp.raise_for_status = lambda: None
-    mock_resp.json = lambda: page_data
-    with patch("job_crawler.requests.post", return_value=mock_resp):
-        jobs = fetch_schwarz_digits("https://example.com/api", locations=["Berlin"])
-    assert jobs == [("1", "Berlin Job", "u1")]
+    en_page = {
+        "jobs": [
+            {"id": "1", "title": "Berlin Job (EN)", "url": "u1", "location": "Berlin"},
+            {"id": "3", "title": "Heilbronn Job (EN)", "url": "u3", "location": "Heilbronn"},
+        ],
+        "pagination": {"resultsPerPage": 2, "totalCount": 2},
+    }
+    responses = [de_page, en_page]
+
+    def fake_post(*args, **kwargs):
+        resp = Mock()
+        resp.raise_for_status = lambda: None
+        resp.json = lambda: responses.pop(0)
+        return resp
+
+    with patch("job_crawler.requests.post", side_effect=fake_post):
+        jobs = fetch_schwarz_digits(locations=["Berlin", "Heilbronn"])
+    assert jobs == [("1", "Berlin Job (DE)", "u1"), ("3", "Heilbronn Job (EN)", "u3")]
 
 
 if __name__ == "__main__":
     test_diff_new_jobs()
     test_fetch_custom_parses_links()
-    test_fetch_schwarz_digits_filters_by_location()
+    test_fetch_schwarz_digits_filters_and_dedupes_across_locales()
     print("All tests passed.")
