@@ -1,4 +1,4 @@
 seen_jobs.json
-new_jobs.log
+new_jobs.csv
 __pycache__/
 *.pyc

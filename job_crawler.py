@@ -1,9 +1,11 @@
 """Daily check of configured career pages for newly posted jobs.
 
 Run manually or on a schedule: `python job_crawler.py`.
-New postings are appended to new_jobs.log; seen state lives in seen_jobs.json.
+New postings are appended to new_jobs.csv; seen state lives in seen_jobs.json.
 """
 import argparse
+import csv
+import html
 import json
 import logging
 from datetime import datetime
@@ -15,7 +17,8 @@ import yaml
 from playwright.sync_api import sync_playwright
 
 STATE_FILE = Path("seen_jobs.json")
-LOG_FILE = Path("new_jobs.log")
+CSV_FILE = Path("new_jobs.csv")
+CSV_HEADER = ["Timestamp", "Site", "Title", "Link"]
 
 
 def fetch_greenhouse(board):
@@ -30,6 +33,77 @@ def fetch_lever(board):
     r = requests.get(url, timeout=15)
     r.raise_for_status()
     return [(j["id"], j["text"], j["hostedUrl"]) for j in r.json()]
+
+
+def fetch_smartrecruiters(company, countries=None):
+    url = f"https://api.smartrecruiters.com/v1/companies/{company}/postings"
+    jobs = []
+    offset = 0
+    limit = 100
+    while True:
+        r = requests.get(url, params={"offset": offset, "limit": limit}, timeout=15)
+        r.raise_for_status()
+        data = r.json()
+        postings = data["content"]
+        for j in postings:
+            if countries and j["location"]["country"].upper() not in countries:
+                continue
+            link = f"https://jobs.smartrecruiters.com/{company}/{j['id']}"
+            jobs.append((j["id"], j["name"], link))
+        offset += len(postings)
+        if not postings or offset >= data["totalFound"]:
+            break
+    return jobs
+
+
+def fetch_dvinci(url, categories=None, countries=None):
+    # "d.vinci" is a shared HR/recruiting widget used by multiple companies
+    # (e.g. VEDA, Encavis) under different hostnames; same JSON shape each time.
+    r = requests.get(url, timeout=15)
+    r.raise_for_status()
+    jobs = []
+    for j in r.json():
+        job_opening = j.get("jobOpening") or {}
+        cats = [c["internalName"] for c in job_opening.get("categories", [])]
+        if categories and not any(c in categories for c in cats):
+            continue
+        if countries:
+            job_countries = {
+                loc["country"]["isoA2"]
+                for loc in job_opening.get("locations", [])
+                if loc.get("country")
+            }
+            if not job_countries & set(countries):
+                continue
+        jobs.append((str(j["id"]), j["position"], j["jobPublicationURL"]))
+    return jobs
+
+
+def fetch_workday(host, tenant, site, facets=None):
+    # Workday's CXS search API is the same shape for every company that uses
+    # Workday for careers - only host/tenant/site/facet ids differ.
+    url = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
+    jobs = []
+    offset = 0
+    limit = 20
+    while True:
+        r = requests.post(
+            url,
+            json={"appliedFacets": facets or {}, "limit": limit, "offset": offset, "searchText": ""},
+            headers={"Content-Type": "application/json"},
+            timeout=15,
+        )
+        r.raise_for_status()
+        data = r.json()
+        postings = data["jobPostings"]
+        for j in postings:
+            job_id = j["bulletFields"][0] if j.get("bulletFields") else j["externalPath"]
+            link = f"https://{host}/en-US/{site}{j['externalPath']}"
+            jobs.append((job_id, j["title"], link))
+        offset += len(postings)
+        if not postings or offset >= data["total"]:
+            break
+    return jobs
 
 
 SCHWARZ_DIGITS_LOCALE_URLS = [
@@ -71,6 +145,22 @@ def fetch_schwarz_digits(locations=None, urls=None):
     return jobs
 
 
+def fetch_wordpress(url):
+    # WordPress sites with a "jobs" post type expose every posting at
+    # /wp-json/wp/v2/jobs - no scraping needed. url is that endpoint.
+    jobs = []
+    page = 1
+    while True:
+        r = requests.get(url, params={"per_page": 100, "page": page},
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=15)  # bare requests UA gets 403
+        r.raise_for_status()
+        for j in r.json():
+            jobs.append((j["link"], html.unescape(j["title"]["rendered"]), j["link"]))
+        if page >= int(r.headers.get("X-WP-TotalPages", 1)):
+            return jobs
+        page += 1
+
+
 def fetch_custom(url, selector):
     # Headless browser so JS-rendered career pages (SPAs) work the same as
     # static ones - the tradeoff is a per-site CSS selector is still required.
@@ -94,6 +184,10 @@ FETCHERS = {
     "greenhouse": lambda s: fetch_greenhouse(s["board"]),
     "lever": lambda s: fetch_lever(s["board"]),
     "schwarz_digits": lambda s: fetch_schwarz_digits(s.get("locations")),
+    "dvinci": lambda s: fetch_dvinci(s["url"], s.get("categories"), s.get("countries")),
+    "workday": lambda s: fetch_workday(s["host"], s["tenant"], s["site"], s.get("facets")),
+    "smartrecruiters": lambda s: fetch_smartrecruiters(s["company"], s.get("countries")),
+    "wordpress": lambda s: fetch_wordpress(s["url"]),
     "custom": lambda s: fetch_custom(s["url"], s["selector"]),
 }
 
@@ -112,17 +206,24 @@ def diff_new_jobs(jobs, seen_ids):
     return [(jid, title, link) for jid, title, link in jobs if jid not in seen_ids]
 
 
-def log_new_jobs(site_name, new_jobs):
-    ts = datetime.now().isoformat(timespec="seconds")
-    with LOG_FILE.open("a", encoding="utf-8") as f:
-        for _, title, link in new_jobs:
-            line = f"{ts} | {site_name} | {title} | {link}"
-            print(line)
-            f.write(line + "\n")
+def print_new_jobs(site_name, new_jobs):
+    for _, title, link in new_jobs:
+        print(f"{site_name} | {title} | {link}")
+
+
+def append_to_csv(rows):
+    is_new_file = not CSV_FILE.exists()
+    with CSV_FILE.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if is_new_file:
+            writer.writerow(CSV_HEADER)
+        writer.writerows(rows)
 
 
 def run(sites, log_first_run=False):
     state = load_state()
+    ts = datetime.now().isoformat(timespec="seconds")
+    csv_rows = []
     for site in sites:
         name = site["name"]
         fetcher = FETCHERS.get(site["type"])
@@ -138,8 +239,11 @@ def run(sites, log_first_run=False):
         is_first_run = name not in state
         new_jobs = diff_new_jobs(jobs, set(state.get(name, [])))
         if new_jobs and (log_first_run or not is_first_run):
-            log_new_jobs(name, new_jobs)
+            print_new_jobs(name, new_jobs)
+            csv_rows.extend([ts, name, title, link] for _, title, link in new_jobs)
         state[name] = [jid for jid, _, _ in jobs]
+    if csv_rows:
+        append_to_csv(csv_rows)
     save_state(state)
 
 

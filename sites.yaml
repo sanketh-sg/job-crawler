@@ -6,15 +6,65 @@
 #                       (e.g. https://jobs.lever.co/vercel -> board: vercel)
 # type: custom       -> url: the careers page; selector: CSS selector matching
 #                       each job's <a> link (inspect the page to find one)
-
-- name: Stripe
-  type: greenhouse
-  board: stripe
+# type: dvinci        -> url: the company's jobPublication/list.json endpoint
+#                       (find by loading their career page in a browser, accepting
+#                       cookies, and watching network requests for list.json);
+#                       categories/countries: optional filters (internalName /
+#                       ISO country code from the API's own job data)
+# type: workday       -> host/tenant/site: from the career URL
+#                       https://{host}/en-US/{site}/... with tenant = the
+#                       subdomain before .wd#.myworkdayjobs.com (e.g. "ag" in
+#                       ag.wd3.myworkdayjobs.com); facets: optional filters,
+#                       {facetParameter: [valueId]} pairs copied from the
+#                       career page's own filter URL query string
+# type: smartrecruiters -> company: the slug from careers.smartrecruiters.com/<company>;
+#                       countries: optional ISO country code filter
+# type: wordpress      -> url: the site's /wp-json/wp/v2/jobs endpoint (WordPress
+#                       sites with a "jobs" post type; check <site>/wp-json/wp/v2/types)
 
 - name: Schwarz Digits
   type: schwarz_digits
   # No country facet in their API, so filtering by known German office cities.
   locations: [Heilbronn, Neckarsulm, "Bad Friedrichshall", Berlin, Lübbenau, Minden, Weinsberg]
+
+- name: VEDA Software Development
+  type: dvinci
+  url: "https://jobs.veda.net/jobPublication/list.json?language=de&widget-version=v2&stellenliste=true&stellenlisteGlobalId=7ce38394-8c55-4a2a-8a12-d1895f46ee19"
+  categories: [SOFTWAREENTWICKLUNG]
+
+- name: Encavis
+  type: dvinci
+  url: "https://encavis.dvinci-easy.com/portal/test/jobPublication/list.json?language=de&widget-version=v2&stellenliste=false"
+  countries: [DE]
+
+- name: Airbus Software Engineering (Germany)
+  type: workday
+  host: ag.wd3.myworkdayjobs.com
+  tenant: ag
+  site: Airbus
+  facets:
+    locationCountry: [dcc5b7608d8644b3a93716604e78e995]  # Germany
+    jobFamily: [f5811cef9cb5018f6f641ee9540a16ed]  # Software Engineering
+
+- name: diconium
+  type: workday
+  host: diconium.wd3.myworkdayjobs.com
+  tenant: diconium
+  site: diconium
+  facets:
+    locations:  # the 7 locations selected in the career page's filter URL
+      - df37e6e8a8e5100100f43855b79f0000
+      - d48cbdae85cf1000ff57508fb2930000
+      - df37e6e8a8e5100100f42de475070000
+      - df37e6e8a8e5100100f445ba35c80000
+      - df37e6e8a8e5100100f3fc7327dc0000
+      - df37e6e8a8e5100100f44b2642010000
+      - df37e6e8a8e5100100f43facca4f0000
+
+- name: Scalable Capital
+  type: smartrecruiters
+  company: ScalableGmbH
+  countries: [DE]
 
 # Lever example — verify the board slug by checking:
 # https://api.lever.co/v0/postings/<board>?mode=json in your browser
@@ -26,3 +76,12 @@
 #   type: custom
 #   url: https://someco.com/careers
 #   selector: a.job-link
+
+- name: Cancom
+  type: wordpress
+  url: "https://career.cancom.com/wp-json/wp/v2/jobs"
+
+- name: Damovo
+  type: custom
+  url: "https://damovo.softgarden.io/en/vacancies"
+  selector: ".matchValue.title a[href*=\"job/\"]"

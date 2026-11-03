@@ -1,7 +1,20 @@
 """Minimal self-check for the diff logic and custom-page parsing. Run directly: python test_job_crawler.py"""
+import csv
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from job_crawler import diff_new_jobs, fetch_custom, fetch_schwarz_digits
+import job_crawler
+from job_crawler import (
+    diff_new_jobs,
+    fetch_custom,
+    fetch_schwarz_digits,
+    fetch_dvinci,
+    fetch_workday,
+    fetch_smartrecruiters,
+    fetch_wordpress,
+    append_to_csv,
+)
 
 
 def test_diff_new_jobs():
@@ -64,8 +77,149 @@ def test_fetch_schwarz_digits_filters_and_dedupes_across_locales():
     assert jobs == [("1", "Berlin Job (DE)", "u1"), ("3", "Heilbronn Job (EN)", "u3")]
 
 
+def test_fetch_dvinci_filters_by_category():
+    api_jobs = [
+        {
+            "id": 1,
+            "position": "Java Dev",
+            "jobPublicationURL": "u1",
+            "jobOpening": {"categories": [{"internalName": "SOFTWAREENTWICKLUNG"}]},
+        },
+        {
+            "id": 2,
+            "position": "Payroll Specialist",
+            "jobPublicationURL": "u2",
+            "jobOpening": {"categories": [{"internalName": "ENTGELT"}]},
+        },
+    ]
+    mock_resp = Mock()
+    mock_resp.raise_for_status = lambda: None
+    mock_resp.json = lambda: api_jobs
+    with patch("job_crawler.requests.get", return_value=mock_resp):
+        jobs = fetch_dvinci("https://example.com/list.json", categories=["SOFTWAREENTWICKLUNG"])
+    assert jobs == [("1", "Java Dev", "u1")]
+
+
+def test_fetch_dvinci_filters_by_country():
+    api_jobs = [
+        {
+            "id": 1,
+            "position": "Hamburg Job",
+            "jobPublicationURL": "u1",
+            "jobOpening": {"locations": [{"country": {"isoA2": "DE"}}]},
+        },
+        {
+            "id": 2,
+            "position": "Milan Job",
+            "jobPublicationURL": "u2",
+            "jobOpening": {"locations": [{"country": {"isoA2": "IT"}}]},
+        },
+    ]
+    mock_resp = Mock()
+    mock_resp.raise_for_status = lambda: None
+    mock_resp.json = lambda: api_jobs
+    with patch("job_crawler.requests.get", return_value=mock_resp):
+        jobs = fetch_dvinci("https://example.com/list.json", countries=["DE"])
+    assert jobs == [("1", "Hamburg Job", "u1")]
+
+
+def test_fetch_workday_paginates_and_builds_links():
+    page1 = {
+        "total": 3,
+        "jobPostings": [
+            {"title": "Job A", "externalPath": "/job/A_JR1", "bulletFields": ["JR1"]},
+            {"title": "Job B", "externalPath": "/job/B_JR2", "bulletFields": ["JR2"]},
+        ],
+    }
+    page2 = {
+        "total": 3,
+        "jobPostings": [
+            {"title": "Job C", "externalPath": "/job/C_JR3", "bulletFields": ["JR3"]},
+        ],
+    }
+    responses = [page1, page2]
+
+    def fake_post(*args, **kwargs):
+        resp = Mock()
+        resp.raise_for_status = lambda: None
+        resp.json = lambda: responses.pop(0)
+        return resp
+
+    with patch("job_crawler.requests.post", side_effect=fake_post):
+        jobs = fetch_workday("example.wd3.myworkdayjobs.com", "ex", "Example")
+    assert jobs == [
+        ("JR1", "Job A", "https://example.wd3.myworkdayjobs.com/en-US/Example/job/A_JR1"),
+        ("JR2", "Job B", "https://example.wd3.myworkdayjobs.com/en-US/Example/job/B_JR2"),
+        ("JR3", "Job C", "https://example.wd3.myworkdayjobs.com/en-US/Example/job/C_JR3"),
+    ]
+
+
+def test_fetch_smartrecruiters_paginates_and_filters_by_country():
+    page1 = {
+        "totalFound": 2,
+        "content": [
+            {"id": "1", "name": "Berlin Job", "location": {"country": "de"}},
+        ],
+    }
+    page2 = {
+        "totalFound": 2,
+        "content": [
+            {"id": "2", "name": "Paris Job", "location": {"country": "fr"}},
+        ],
+    }
+    responses = [page1, page2]
+
+    def fake_get(*args, **kwargs):
+        resp = Mock()
+        resp.raise_for_status = lambda: None
+        resp.json = lambda: responses.pop(0)
+        return resp
+
+    with patch("job_crawler.requests.get", side_effect=fake_get):
+        jobs = fetch_smartrecruiters("ExampleCo", countries=["DE"])
+    assert jobs == [("1", "Berlin Job", "https://jobs.smartrecruiters.com/ExampleCo/1")]
+
+
+def test_fetch_wordpress_paginates_and_unescapes_titles():
+    pages = [
+        [{"link": "u1", "title": {"rendered": "R&amp;D Engineer"}}],
+        [{"link": "u2", "title": {"rendered": "Admin"}}],
+    ]
+
+    def fake_get(*args, **kwargs):
+        resp = Mock()
+        resp.raise_for_status = lambda: None
+        resp.headers = {"X-WP-TotalPages": "2"}
+        resp.json = lambda: pages.pop(0)
+        return resp
+
+    with patch("job_crawler.requests.get", side_effect=fake_get):
+        jobs = fetch_wordpress("https://example.com/wp-json/wp/v2/jobs")
+    assert jobs == [("u1", "R&D Engineer", "u1"), ("u2", "Admin", "u2")]
+
+
+def test_append_to_csv_creates_and_appends():
+    with tempfile.TemporaryDirectory() as tmp:
+        csv_path = Path(tmp) / "new_jobs.csv"
+        with patch.object(job_crawler, "CSV_FILE", csv_path):
+            append_to_csv([["t1", "SiteA", "Job 1", "u1"]])
+            append_to_csv([["t2", "SiteB", "Job 2", "u2"]])
+        with csv_path.open(newline="", encoding="utf-8") as f:
+            rows = list(csv.reader(f))
+    assert rows == [
+        ["Timestamp", "Site", "Title", "Link"],
+        ["t1", "SiteA", "Job 1", "u1"],
+        ["t2", "SiteB", "Job 2", "u2"],
+    ]
+
+
 if __name__ == "__main__":
     test_diff_new_jobs()
     test_fetch_custom_parses_links()
     test_fetch_schwarz_digits_filters_and_dedupes_across_locales()
+    test_fetch_dvinci_filters_by_category()
+    test_fetch_dvinci_filters_by_country()
+    test_fetch_workday_paginates_and_builds_links()
+    test_fetch_smartrecruiters_paginates_and_filters_by_country()
+    test_append_to_csv_creates_and_appends()
     print("All tests passed.")
