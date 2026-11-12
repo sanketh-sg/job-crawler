@@ -85,3 +85,11 @@
   type: custom
   url: "https://damovo.softgarden.io/en/vacancies"
   selector: ".matchValue.title a[href*=\"job/\"]"
+
+- name: Sprinklr
+  type: workday
+  host: sprinklr.wd1.myworkdayjobs.com
+  tenant: sprinklr
+  site: careers
+  facets:
+    locationCountry: [dcc5b7608d8644b3a93716604e78e995]  # Germany
