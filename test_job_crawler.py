@@ -1,6 +1,8 @@
 """Minimal self-check for the diff logic and custom-page parsing. Run directly: python test_job_crawler.py"""
 import csv
+import json
 import tempfile
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -13,6 +15,7 @@ from job_crawler import (
     fetch_workday,
     fetch_smartrecruiters,
     fetch_wordpress,
+    fetch_pinpoint,
     append_to_csv,
 )
 
@@ -213,7 +216,53 @@ def test_append_to_csv_creates_and_appends():
     ]
 
 
+def test_fetch_pinpoint_filters_by_city():
+    resp = Mock()
+    resp.raise_for_status = lambda: None
+    resp.json = lambda: {"data": [
+        {"id": "1", "title": "Dev", "url": "u1", "location": {"city": "Mannheim"}},
+        {"id": "2", "title": "Sales", "url": "u2", "location": {"city": "Madrid"}},
+        {"id": "3", "title": "Remote", "url": "u3", "location": None},
+    ]}
+    with patch("job_crawler.requests.get", return_value=resp):
+        assert fetch_pinpoint("x", ["Mannheim"]) == [("1", "Dev", "u1")]
+        assert len(fetch_pinpoint("x")) == 3
+
+
+def test_run_dates_jobs_drops_removed_and_shows_last_7_days():
+    today = date.today()
+    recent = (today - timedelta(days=3)).isoformat()
+    old = (today - timedelta(days=10)).isoformat()
+    state = {"S": {"recent": recent, "old": old, "gone": recent}, "Legacy": ["a"]}
+    listings = {
+        "S": [("recent", "Recent", "u1"), ("old", "Old", "u2"), ("new", "New", "u3")],
+        "Legacy": [("a", "A", "ua"), ("b", "B", "ub")],
+        "Fresh": [("f", "F", "uf")],  # never crawled before: seeded, not shown
+    }
+    fake_fetchers = {"fake": lambda s: listings[s["name"]]}
+    with tempfile.TemporaryDirectory() as tmp:
+        state_file = Path(tmp) / "seen.json"
+        state_file.write_text(json.dumps(state))
+        with patch.object(job_crawler, "STATE_FILE", state_file), \
+             patch.object(job_crawler, "CSV_FILE", Path(tmp) / "jobs.csv"), \
+             patch.dict(job_crawler.FETCHERS, fake_fetchers), \
+             patch("builtins.print") as fake_print:
+            job_crawler.run([{"name": n, "type": "fake"} for n in listings])
+            saved = json.loads(state_file.read_text())
+    t, base = today.isoformat(), job_crawler.BASELINE
+    assert saved == {
+        "S": {"recent": recent, "old": old, "new": t},  # "gone" dropped, dates kept
+        "Legacy": {"a": base, "b": t},
+        "Fresh": {"f": base},
+    }
+    printed = [str(c.args[0]) for c in fake_print.call_args_list]
+    assert printed[:3] == [f"{t} | NEW | S | New | u3", f"{t} | NEW | Legacy | B | ub",
+                           f"{recent} | S | Recent | u1"]
+
+
 if __name__ == "__main__":
+    test_run_dates_jobs_drops_removed_and_shows_last_7_days()
+    test_fetch_pinpoint_filters_by_city()
     test_diff_new_jobs()
     test_fetch_custom_parses_links()
     test_fetch_schwarz_digits_filters_and_dedupes_across_locales()

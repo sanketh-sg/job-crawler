@@ -1,14 +1,15 @@
 """Daily check of configured career pages for newly posted jobs.
 
 Run manually or on a schedule: `python job_crawler.py`.
-New postings are appended to new_jobs.csv; seen state lives in seen_jobs.json.
+Prints jobs still listed that were first seen in the last 7 days (--days N).
+New postings are appended to new_jobs.csv; first-seen dates live in seen_jobs.json.
 """
 import argparse
 import csv
 import html
 import json
 import logging
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -161,6 +162,18 @@ def fetch_wordpress(url):
         page += 1
 
 
+def fetch_pinpoint(url, cities=None):
+    # Pinpoint HQ boards serve every posting at <board>/postings.json.
+    # No country field, so filter by location city.
+    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    r.raise_for_status()
+    return [
+        (j["id"], j["title"], j["url"])
+        for j in r.json()["data"]
+        if not cities or (j.get("location") or {}).get("city") in cities
+    ]
+
+
 def fetch_custom(url, selector):
     # Headless browser so JS-rendered career pages (SPAs) work the same as
     # static ones - the tradeoff is a per-site CSS selector is still required.
@@ -188,6 +201,7 @@ FETCHERS = {
     "workday": lambda s: fetch_workday(s["host"], s["tenant"], s["site"], s.get("facets")),
     "smartrecruiters": lambda s: fetch_smartrecruiters(s["company"], s.get("countries")),
     "wordpress": lambda s: fetch_wordpress(s["url"]),
+    "pinpoint": lambda s: fetch_pinpoint(s["url"], s.get("cities")),
     "custom": lambda s: fetch_custom(s["url"], s["selector"]),
 }
 
@@ -206,9 +220,9 @@ def diff_new_jobs(jobs, seen_ids):
     return [(jid, title, link) for jid, title, link in jobs if jid not in seen_ids]
 
 
-def print_new_jobs(site_name, new_jobs):
-    for _, title, link in new_jobs:
-        print(f"{site_name} | {title} | {link}")
+# Date given to jobs seen before date tracking existed, and to a site's
+# first-run jobs: old enough never to show up as recent.
+BASELINE = "2000-01-01"
 
 
 def append_to_csv(rows):
@@ -220,10 +234,14 @@ def append_to_csv(rows):
         writer.writerows(rows)
 
 
-def run(sites, log_first_run=False):
+def run(sites, log_first_run=False, days=7):
+    """State is {site: {job_id: first_seen_date}}. Prints jobs still listed whose
+    first-seen date is within `days`; jobs no longer listed are dropped."""
     state = load_state()
     ts = datetime.now().isoformat(timespec="seconds")
-    csv_rows = []
+    today = date.today().isoformat()
+    cutoff = (date.today() - timedelta(days=days)).isoformat()  # ISO dates compare as strings
+    csv_rows, recent = [], []
     for site in sites:
         name = site["name"]
         fetcher = FETCHERS.get(site["type"])
@@ -237,11 +255,24 @@ def run(sites, log_first_run=False):
             continue
 
         is_first_run = name not in state
-        new_jobs = diff_new_jobs(jobs, set(state.get(name, [])))
-        if new_jobs and (log_first_run or not is_first_run):
-            print_new_jobs(name, new_jobs)
+        known = state.get(name, {})
+        if isinstance(known, list):  # pre-date-tracking format
+            known = dict.fromkeys(known, BASELINE)
+        new_jobs = diff_new_jobs(jobs, known)
+        stamp = BASELINE if is_first_run and not log_first_run else today
+        if stamp == today:
             csv_rows.extend([ts, name, title, link] for _, title, link in new_jobs)
-        state[name] = [jid for jid, _, _ in jobs]
+        # Rebuilding from this fetch drops jobs no longer listed.
+        state[name] = {jid: known.get(jid, stamp) for jid, _, _ in jobs}
+        new_ids = {jid for jid, _, _ in new_jobs}
+        recent.extend(
+            (state[name][jid], jid in new_ids and stamp == today, name, title, link)
+            for jid, title, link in jobs
+            if state[name][jid] >= cutoff
+        )
+    for seen, is_new, name, title, link in sorted(recent, reverse=True):
+        print(f"{seen} | {'NEW | ' if is_new else ''}{name} | {title} | {link}")
+    print(f"{len(recent)} live jobs first seen since {cutoff}")
     if csv_rows:
         append_to_csv(csv_rows)
     save_state(state)
@@ -255,11 +286,12 @@ def main():
         action="store_true",
         help="Log all jobs found on a site's first run instead of just seeding state.",
     )
+    parser.add_argument("--days", type=int, default=7, help="Show live jobs first seen within N days.")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    sites = yaml.safe_load(Path(args.config).read_text()) or []
-    run(sites, log_first_run=args.log_first_run)
+    sites = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or []
+    run(sites, log_first_run=args.log_first_run, days=args.days)
 
 
 if __name__ == "__main__":

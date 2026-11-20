@@ -21,6 +21,8 @@
 #                       countries: optional ISO country code filter
 # type: wordpress      -> url: the site's /wp-json/wp/v2/jobs endpoint (WordPress
 #                       sites with a "jobs" post type; check <site>/wp-json/wp/v2/types)
+# type: pinpoint       -> url: <careers site>/postings.json (Pinpoint HQ boards);
+#                       cities: optional location city filter
 
 - name: Schwarz Digits
   type: schwarz_digits
@@ -93,3 +95,8 @@
   site: careers
   facets:
     locationCountry: [dcc5b7608d8644b3a93716604e78e995]  # Germany
+
+- name: osapiens
+  type: pinpoint
+  url: "https://careers.osapiens.com/postings.json"
+  cities: [Mannheim, München, Berlin]  # German offices
