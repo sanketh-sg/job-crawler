@@ -234,6 +234,14 @@ def append_to_csv(rows):
         writer.writerows(rows)
 
 
+def age_label(first_seen, is_new):
+    """'NEW' if found this run, else how many days ago it was first seen."""
+    if is_new:
+        return "NEW"
+    age = (date.today() - date.fromisoformat(first_seen)).days
+    return "today" if age == 0 else f"{age} day{'s' if age > 1 else ''} old"
+
+
 def run(sites, log_first_run=False, days=7):
     """State is {site: {job_id: first_seen_date}}. Prints jobs still listed whose
     first-seen date is within `days`; jobs no longer listed are dropped."""
@@ -271,7 +279,7 @@ def run(sites, log_first_run=False, days=7):
             if state[name][jid] >= cutoff
         )
     for seen, is_new, name, title, link in sorted(recent, reverse=True):
-        print(f"{seen} | {'NEW | ' if is_new else ''}{name} | {title} | {link}")
+        print(f"{age_label(seen, is_new)} | {name} | {title} | {link}")
     print(f"{len(recent)} live jobs first seen since {cutoff}")
     if csv_rows:
         append_to_csv(csv_rows)

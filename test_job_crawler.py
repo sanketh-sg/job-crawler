@@ -256,8 +256,11 @@ def test_run_dates_jobs_drops_removed_and_shows_last_7_days():
         "Fresh": {"f": base},
     }
     printed = [str(c.args[0]) for c in fake_print.call_args_list]
-    assert printed[:3] == [f"{t} | NEW | S | New | u3", f"{t} | NEW | Legacy | B | ub",
-                           f"{recent} | S | Recent | u1"]
+    assert printed[:3] == ["NEW | S | New | u3", "NEW | Legacy | B | ub",
+                           "3 days old | S | Recent | u1"]
+    yesterday = (today - timedelta(days=1)).isoformat()
+    assert job_crawler.age_label(yesterday, False) == "1 day old"
+    assert job_crawler.age_label(t, False) == "today"  # seen in an earlier run today
 
 
 if __name__ == "__main__":
