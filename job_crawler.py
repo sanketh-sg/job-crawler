@@ -11,7 +11,7 @@ import json
 import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 import requests
 import yaml
@@ -174,21 +174,37 @@ def fetch_pinpoint(url, cities=None):
     ]
 
 
-def fetch_custom(url, selector):
+def with_query_param(url, key, value):
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != key]
+    return parts._replace(query=urlencode(query + [(key, value)])).geturl()
+
+
+def fetch_custom(url, selector, page_param=None, max_pages=50):
     # Headless browser so JS-rendered career pages (SPAs) work the same as
     # static ones - the tradeoff is a per-site CSS selector is still required.
+    # With page_param, walks ?<page_param>=1,2,... until a page adds no new
+    # links (some sites repeat the last page instead of returning empty).
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
-        page.goto(url, wait_until="networkidle", timeout=30000)
-        jobs = []
-        for el in page.query_selector_all(selector):
-            href = el.get_attribute("href")
-            if not href:
-                continue
-            link = urljoin(url, href)
-            title = (el.inner_text() or "").strip()
-            jobs.append((link, title, link))
+        jobs, seen = [], set()
+        for n in range(1, max_pages + 1 if page_param else 2):
+            page_url = with_query_param(url, page_param, n) if page_param else url
+            page.goto(page_url, wait_until="networkidle", timeout=30000)
+            added = 0
+            for el in page.query_selector_all(selector):
+                href = el.get_attribute("href")
+                if not href:
+                    continue
+                link = urljoin(url, href)
+                if link in seen:
+                    continue
+                seen.add(link)
+                jobs.append((link, (el.inner_text() or "").strip(), link))
+                added += 1
+            if not added:
+                break
         browser.close()
     return jobs
 
@@ -202,7 +218,7 @@ FETCHERS = {
     "smartrecruiters": lambda s: fetch_smartrecruiters(s["company"], s.get("countries")),
     "wordpress": lambda s: fetch_wordpress(s["url"]),
     "pinpoint": lambda s: fetch_pinpoint(s["url"], s.get("cities")),
-    "custom": lambda s: fetch_custom(s["url"], s["selector"]),
+    "custom": lambda s: fetch_custom(s["url"], s["selector"], s.get("page_param")),
 }
 
 
@@ -220,8 +236,8 @@ def diff_new_jobs(jobs, seen_ids):
     return [(jid, title, link) for jid, title, link in jobs if jid not in seen_ids]
 
 
-# Date given to jobs seen before date tracking existed, and to a site's
-# first-run jobs: old enough never to show up as recent.
+# Date given to jobs seen before date tracking existed: old enough never to
+# show up as recent.
 BASELINE = "2000-01-01"
 
 
@@ -267,14 +283,15 @@ def run(sites, log_first_run=False, days=7):
         if isinstance(known, list):  # pre-date-tracking format
             known = dict.fromkeys(known, BASELINE)
         new_jobs = diff_new_jobs(jobs, known)
-        stamp = BASELINE if is_first_run and not log_first_run else today
-        if stamp == today:
+        # A new site's jobs are dated today (so they show), but only go to the
+        # CSV with --log-first-run to keep the log free of its whole backlog.
+        if not is_first_run or log_first_run:
             csv_rows.extend([ts, name, title, link] for _, title, link in new_jobs)
         # Rebuilding from this fetch drops jobs no longer listed.
-        state[name] = {jid: known.get(jid, stamp) for jid, _, _ in jobs}
+        state[name] = {jid: known.get(jid, today) for jid, _, _ in jobs}
         new_ids = {jid for jid, _, _ in new_jobs}
         recent.extend(
-            (state[name][jid], jid in new_ids and stamp == today, name, title, link)
+            (state[name][jid], jid in new_ids, name, title, link)
             for jid, title, link in jobs
             if state[name][jid] >= cutoff
         )

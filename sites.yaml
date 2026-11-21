@@ -100,3 +100,9 @@
   type: pinpoint
   url: "https://careers.osapiens.com/postings.json"
   cities: [Mannheim, München, Berlin]  # German offices
+
+- name: RedGlobal
+  type: custom
+  url: "https://www.redglobal.de/jobs/search?keywords=&role=&location%5B%5D=4BjVJvkE&workplace=&types="  # Western Europe > Germany
+  selector: "a.c-card-job__title"
+  page_param: page

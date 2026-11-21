@@ -52,6 +52,34 @@ def test_fetch_custom_parses_links():
     ]
 
 
+def test_fetch_custom_paginates_until_no_new_links():
+    def el(href):
+        e = Mock()
+        e.get_attribute.return_value = href
+        e.inner_text.return_value = href
+        return e
+
+    # page 3 repeats page 2, like sites that clamp out-of-range pages
+    pages = {"1": [el("/j/1"), el("/j/2")], "2": [el("/j/3")], "3": [el("/j/3")]}
+    visited = []
+    fake_page = Mock()
+    fake_page.goto.side_effect = lambda u, **kw: visited.append(u)
+    fake_page.query_selector_all.side_effect = lambda sel: pages[visited[-1][-1]]
+
+    fake_browser = Mock()
+    fake_browser.new_page.return_value = fake_page
+    fake_playwright = Mock()
+    fake_playwright.chromium.launch.return_value = fake_browser
+    cm = Mock()
+    cm.__enter__ = Mock(return_value=fake_playwright)
+    cm.__exit__ = Mock(return_value=False)
+
+    with patch("job_crawler.sync_playwright", return_value=cm):
+        jobs = fetch_custom("https://x.com/jobs?q=&page=9", "a", page_param="page")
+    assert [j[0] for j in jobs] == [f"https://x.com/j/{i}" for i in (1, 2, 3)]
+    assert visited == [f"https://x.com/jobs?q=&page={i}" for i in (1, 2, 3)]
+
+
 def test_fetch_schwarz_digits_filters_and_dedupes_across_locales():
     de_page = {
         "jobs": [
@@ -237,7 +265,7 @@ def test_run_dates_jobs_drops_removed_and_shows_last_7_days():
     listings = {
         "S": [("recent", "Recent", "u1"), ("old", "Old", "u2"), ("new", "New", "u3")],
         "Legacy": [("a", "A", "ua"), ("b", "B", "ub")],
-        "Fresh": [("f", "F", "uf")],  # never crawled before: seeded, not shown
+        "Fresh": [("f", "F", "uf")],  # never crawled before: dated today, shown
     }
     fake_fetchers = {"fake": lambda s: listings[s["name"]]}
     with tempfile.TemporaryDirectory() as tmp:
@@ -253,11 +281,11 @@ def test_run_dates_jobs_drops_removed_and_shows_last_7_days():
     assert saved == {
         "S": {"recent": recent, "old": old, "new": t},  # "gone" dropped, dates kept
         "Legacy": {"a": base, "b": t},
-        "Fresh": {"f": base},
+        "Fresh": {"f": t},
     }
     printed = [str(c.args[0]) for c in fake_print.call_args_list]
-    assert printed[:3] == ["NEW | S | New | u3", "NEW | Legacy | B | ub",
-                           "3 days old | S | Recent | u1"]
+    assert printed[:4] == ["NEW | S | New | u3", "NEW | Legacy | B | ub",
+                           "NEW | Fresh | F | uf", "3 days old | S | Recent | u1"]
     yesterday = (today - timedelta(days=1)).isoformat()
     assert job_crawler.age_label(yesterday, False) == "1 day old"
     assert job_crawler.age_label(t, False) == "today"  # seen in an earlier run today
