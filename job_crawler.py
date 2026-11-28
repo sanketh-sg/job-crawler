@@ -174,6 +174,19 @@ def fetch_pinpoint(url, cities=None):
     ]
 
 
+def fetch_hibob(company, countries=None):
+    # HiBob career sites (<company>.careers.hibob.com) are SPAs backed by one
+    # JSON endpoint returning every ad; the company slug goes in a header.
+    base = f"https://{company}.careers.hibob.com"
+    r = requests.get(f"{base}/api/job-ad", headers={"companyIdentifier": company}, timeout=15)
+    r.raise_for_status()
+    return [
+        (j["id"], j["title"], f"{base}/jobs/{j['id']}")
+        for j in r.json()["jobAdDetails"]
+        if not countries or j.get("country") in countries
+    ]
+
+
 def with_query_param(url, key, value):
     parts = urlsplit(url)
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != key]
@@ -218,6 +231,7 @@ FETCHERS = {
     "smartrecruiters": lambda s: fetch_smartrecruiters(s["company"], s.get("countries")),
     "wordpress": lambda s: fetch_wordpress(s["url"]),
     "pinpoint": lambda s: fetch_pinpoint(s["url"], s.get("cities")),
+    "hibob": lambda s: fetch_hibob(s["company"], s.get("countries")),
     "custom": lambda s: fetch_custom(s["url"], s["selector"], s.get("page_param")),
 }
 

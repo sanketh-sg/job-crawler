@@ -23,6 +23,8 @@
 #                       sites with a "jobs" post type; check <site>/wp-json/wp/v2/types)
 # type: pinpoint       -> url: <careers site>/postings.json (Pinpoint HQ boards);
 #                       cities: optional location city filter
+# type: hibob          -> company: the slug from <company>.careers.hibob.com;
+#                       countries: optional country name filter (e.g. Germany)
 
 - name: Schwarz Digits
   type: schwarz_digits
@@ -106,3 +108,14 @@
   url: "https://www.redglobal.de/jobs/search?keywords=&role=&location%5B%5D=4BjVJvkE&workplace=&types="  # Western Europe > Germany
   selector: "a.c-card-job__title"
   page_param: page
+
+- name: Sprinteins
+  type: custom
+  url: "https://sprinteins.com/jobs"
+  # Job links are /jobs/<city>/<slug>; skip Budapest to keep German offices only.
+  selector: 'a[href^="/jobs/"]:not([href^="/jobs/budapest"])'
+
+- name: Conscia
+  type: hibob
+  company: conscia
+  countries: [Germany]
