@@ -12,6 +12,7 @@ import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
+from xml.etree import ElementTree
 
 import requests
 import yaml
@@ -187,6 +188,16 @@ def fetch_hibob(company, countries=None):
     ]
 
 
+def fetch_personio(url):
+    # Personio career sites publish every posting as XML at <careers site>/xml.
+    r = requests.get(url, timeout=15)
+    r.raise_for_status()
+    return [
+        (j.findtext("id"), j.findtext("name"), urljoin(url, f"/job/{j.findtext('id')}"))
+        for j in ElementTree.fromstring(r.content).iter("position")
+    ]
+
+
 def with_query_param(url, key, value):
     parts = urlsplit(url)
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != key]
@@ -232,6 +243,7 @@ FETCHERS = {
     "wordpress": lambda s: fetch_wordpress(s["url"]),
     "pinpoint": lambda s: fetch_pinpoint(s["url"], s.get("cities")),
     "hibob": lambda s: fetch_hibob(s["company"], s.get("countries")),
+    "personio": lambda s: fetch_personio(s["url"]),
     "custom": lambda s: fetch_custom(s["url"], s["selector"], s.get("page_param")),
 }
 

@@ -291,7 +291,17 @@ def test_run_dates_jobs_drops_removed_and_shows_last_7_days():
     assert job_crawler.age_label(t, False) == "today"  # seen in an earlier run today
 
 
+def test_fetch_personio_parses_feed():
+    xml = b"""<workzag-jobs><position><id>1</id><name>Dev &amp; Ops</name><jobDescriptions>
+    <jobDescription><name>Profil</name></jobDescription></jobDescriptions></position></workzag-jobs>"""
+    with patch("job_crawler.requests.get") as get:
+        get.return_value.content = xml
+        jobs = job_crawler.fetch_personio("https://x.jobs.personio.com/xml?language=de")
+    assert jobs == [("1", "Dev & Ops", "https://x.jobs.personio.com/job/1")]
+
+
 if __name__ == "__main__":
+    test_fetch_personio_parses_feed()
     test_run_dates_jobs_drops_removed_and_shows_last_7_days()
     test_fetch_pinpoint_filters_by_city()
     test_diff_new_jobs()

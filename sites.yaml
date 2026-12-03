@@ -25,6 +25,7 @@
 #                       cities: optional location city filter
 # type: hibob          -> company: the slug from <company>.careers.hibob.com;
 #                       countries: optional country name filter (e.g. Germany)
+# type: personio       -> url: <careers site>/xml?language=de (Personio job feed)
 
 - name: Schwarz Digits
   type: schwarz_digits
@@ -119,3 +120,7 @@
   type: hibob
   company: conscia
   countries: [Germany]
+
+- name: Logicc
+  type: personio
+  url: "https://logicc.jobs.personio.com/xml?language=de"
