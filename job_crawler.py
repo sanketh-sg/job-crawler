@@ -198,6 +198,19 @@ def fetch_personio(url):
     ]
 
 
+def fetch_ashby(board, locations=None):
+    # Ashby's public posting API; a job matches if its primary or any
+    # secondary location name is in `locations`.
+    r = requests.get(f"https://api.ashbyhq.com/posting-api/job-board/{board}", timeout=15)
+    r.raise_for_status()
+    return [
+        (j["id"], j["title"], j["jobUrl"])
+        for j in r.json()["jobs"]
+        if not locations
+        or {j["location"], *(s["location"] for s in j.get("secondaryLocations", []))} & set(locations)
+    ]
+
+
 def with_query_param(url, key, value):
     parts = urlsplit(url)
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != key]
@@ -244,6 +257,7 @@ FETCHERS = {
     "pinpoint": lambda s: fetch_pinpoint(s["url"], s.get("cities")),
     "hibob": lambda s: fetch_hibob(s["company"], s.get("countries")),
     "personio": lambda s: fetch_personio(s["url"]),
+    "ashby": lambda s: fetch_ashby(s["board"], s.get("locations")),
     "custom": lambda s: fetch_custom(s["url"], s["selector"], s.get("page_param")),
 }
 

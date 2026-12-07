@@ -300,7 +300,21 @@ def test_fetch_personio_parses_feed():
     assert jobs == [("1", "Dev & Ops", "https://x.jobs.personio.com/job/1")]
 
 
+def test_fetch_ashby_filters_by_primary_or_secondary_location():
+    jobs = [
+        {"id": "a", "title": "A", "jobUrl": "u/a", "location": "Augsburg", "secondaryLocations": []},
+        {"id": "b", "title": "B", "jobUrl": "u/b", "location": "Berlin",
+         "secondaryLocations": [{"location": "Augsburg"}]},
+        {"id": "c", "title": "C", "jobUrl": "u/c", "location": "Berlin", "secondaryLocations": []},
+    ]
+    with patch("job_crawler.requests.get") as get:
+        get.return_value.json.return_value = {"jobs": jobs}
+        result = job_crawler.fetch_ashby("x", ["Augsburg"])
+    assert result == [("a", "A", "u/a"), ("b", "B", "u/b")]
+
+
 if __name__ == "__main__":
+    test_fetch_ashby_filters_by_primary_or_secondary_location()
     test_fetch_personio_parses_feed()
     test_run_dates_jobs_drops_removed_and_shows_last_7_days()
     test_fetch_pinpoint_filters_by_city()
