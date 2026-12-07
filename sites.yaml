@@ -127,6 +127,10 @@
   type: personio
   url: "https://logicc.jobs.personio.com/xml?language=de"
 
+- name: Verivox
+  type: personio
+  url: "https://verivox.jobs.personio.de/xml?language=de"
+
 - name: Reonic
   type: ashby
   board: reonic
