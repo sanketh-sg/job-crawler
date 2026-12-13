@@ -25,7 +25,8 @@
 #                       cities: optional location city filter
 # type: hibob          -> company: the slug from <company>.careers.hibob.com;
 #                       countries: optional country name filter (e.g. Germany)
-# type: personio       -> url: <careers site>/xml?language=de (Personio job feed)
+# type: personio       -> url: <careers site>/xml?language=de (Personio job feed);
+#                       offices: optional office name filter (e.g. Hamburg)
 # type: ashby          -> board: the slug from jobs.ashbyhq.com/<board>;
 #                       locations: optional location name filter (e.g. Augsburg)
 
@@ -131,7 +132,16 @@
   type: personio
   url: "https://verivox.jobs.personio.de/xml?language=de"
 
+- name: exmox
+  type: personio
+  url: "https://exmox-gmbh.jobs.personio.com/xml?language=de"
+  offices: [Hamburg]
+
 - name: Reonic
   type: ashby
   board: reonic
   locations: [Augsburg]  # locationId b72150d7-... from the careers URL
+
+- name: Plunet
+  type: wordpress
+  url: "https://www.plunet.com/de/wp-json/wp/v2/job"

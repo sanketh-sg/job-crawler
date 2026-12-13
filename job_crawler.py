@@ -188,13 +188,14 @@ def fetch_hibob(company, countries=None):
     ]
 
 
-def fetch_personio(url):
+def fetch_personio(url, offices=None):
     # Personio career sites publish every posting as XML at <careers site>/xml.
     r = requests.get(url, timeout=15)
     r.raise_for_status()
     return [
         (j.findtext("id"), j.findtext("name"), urljoin(url, f"/job/{j.findtext('id')}"))
         for j in ElementTree.fromstring(r.content).iter("position")
+        if not offices or j.findtext("office") in offices
     ]
 
 
@@ -256,7 +257,7 @@ FETCHERS = {
     "wordpress": lambda s: fetch_wordpress(s["url"]),
     "pinpoint": lambda s: fetch_pinpoint(s["url"], s.get("cities")),
     "hibob": lambda s: fetch_hibob(s["company"], s.get("countries")),
-    "personio": lambda s: fetch_personio(s["url"]),
+    "personio": lambda s: fetch_personio(s["url"], s.get("offices")),
     "ashby": lambda s: fetch_ashby(s["board"], s.get("locations")),
     "custom": lambda s: fetch_custom(s["url"], s["selector"], s.get("page_param")),
 }

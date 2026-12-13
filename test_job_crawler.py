@@ -300,6 +300,15 @@ def test_fetch_personio_parses_feed():
     assert jobs == [("1", "Dev & Ops", "https://x.jobs.personio.com/job/1")]
 
 
+def test_fetch_personio_filters_by_office():
+    xml = b"""<workzag-jobs><position><id>1</id><name>A</name><office>Hamburg</office></position>
+    <position><id>2</id><name>B</name><office>Beijing, China</office></position></workzag-jobs>"""
+    with patch("job_crawler.requests.get") as get:
+        get.return_value.content = xml
+        jobs = job_crawler.fetch_personio("https://x.jobs.personio.com/xml", ["Hamburg"])
+    assert [j[0] for j in jobs] == ["1"]
+
+
 def test_fetch_ashby_filters_by_primary_or_secondary_location():
     jobs = [
         {"id": "a", "title": "A", "jobUrl": "u/a", "location": "Augsburg", "secondaryLocations": []},
@@ -316,6 +325,7 @@ def test_fetch_ashby_filters_by_primary_or_secondary_location():
 if __name__ == "__main__":
     test_fetch_ashby_filters_by_primary_or_secondary_location()
     test_fetch_personio_parses_feed()
+    test_fetch_personio_filters_by_office()
     test_run_dates_jobs_drops_removed_and_shows_last_7_days()
     test_fetch_pinpoint_filters_by_city()
     test_diff_new_jobs()
