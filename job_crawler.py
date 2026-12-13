@@ -9,6 +9,7 @@ import csv
 import html
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
@@ -299,6 +300,19 @@ def age_label(first_seen, is_new):
     return "today" if age == 0 else f"{age} day{'s' if age > 1 else ''} old"
 
 
+def fetch_site(site):
+    """The site's jobs, or None (with a warning) if it can't be fetched."""
+    fetcher = FETCHERS.get(site["type"])
+    if fetcher is None:
+        logging.warning("Unknown site type %r for %s, skipping", site["type"], site["name"])
+        return None
+    try:
+        return fetcher(site)
+    except Exception as e:
+        logging.warning("Failed to fetch %s: %s", site["name"], e)
+        return None
+
+
 def run(sites, log_first_run=False, days=7):
     """State is {site: {job_id: first_seen_date}}. Prints jobs still listed whose
     first-seen date is within `days`; jobs no longer listed are dropped."""
@@ -307,18 +321,14 @@ def run(sites, log_first_run=False, days=7):
     today = date.today().isoformat()
     cutoff = (date.today() - timedelta(days=days)).isoformat()  # ISO dates compare as strings
     csv_rows, recent = [], []
-    for site in sites:
+    # Sites are independent hosts, so fetch them concurrently; each site still
+    # gets exactly its usual requests. map() returns results in sites order.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(fetch_site, sites))
+    for site, jobs in zip(sites, results):
+        if jobs is None:
+            continue
         name = site["name"]
-        fetcher = FETCHERS.get(site["type"])
-        if fetcher is None:
-            logging.warning("Unknown site type %r for %s, skipping", site["type"], name)
-            continue
-        try:
-            jobs = fetcher(site)
-        except Exception as e:
-            logging.warning("Failed to fetch %s: %s", name, e)
-            continue
-
         is_first_run = name not in state
         known = state.get(name, {})
         if isinstance(known, list):  # pre-date-tracking format
